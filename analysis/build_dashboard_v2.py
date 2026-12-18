@@ -88,6 +88,12 @@ tr:hover td{background:rgba(255,255,255,.02)}
 .btn:hover{border-color:var(--accent)}
 .pill{display:inline-block;padding:2px 8px;border-radius:999px;background:rgba(167,139,250,.12);color:var(--accent2);font-size:11px;margin-right:5px}
 .formula{background:var(--panel2);border-left:3px solid var(--accent);padding:10px 12px;border-radius:6px;font-family:Consolas,Monaco,monospace;font-size:12px;color:#cbd5e1;overflow-x:auto;margin:8px 0}
+.mtag{display:inline-block;font-size:11px;padding:2px 8px;border-radius:999px;background:rgba(56,189,248,.12);color:var(--accent);border:1px solid rgba(56,189,248,.35);font-weight:400;vertical-align:middle}
+.mdef{color:var(--muted);font-size:13px;line-height:1.6;margin-bottom:10px}
+.mex{margin-top:10px;padding:10px 12px;border-radius:8px;background:rgba(56,189,248,.06);border:1px solid rgba(56,189,248,.18);font-size:12px;line-height:1.9}
+.mex b{display:block;color:var(--accent);margin-bottom:4px}
+.mex .step{display:block;padding-left:2px}
+.mread{margin-top:10px;font-size:12px;color:var(--muted);line-height:1.7}.mread b{color:var(--text)}
 .note{font-size:12px;color:var(--muted)}ul{padding-left:20px;margin:8px 0}li{margin:4px 0;font-size:13px}
 .kv{display:grid;grid-template-columns:130px 1fr;gap:6px 12px;font-size:13px}.kv .k{color:var(--muted)}
 @media(max-width:1100px){.g4{grid-template-columns:repeat(2,1fr)}.g3{grid-template-columns:repeat(2,1fr)}.split{grid-template-columns:1fr}}
@@ -122,6 +128,7 @@ tr:hover td{background:rgba(255,255,255,.02)}
   <button data-tab="drill">钻取分析</button>
   <button data-tab="model">预测与模型</button>
   <button data-tab="explain">诊断与解释</button>
+  <button data-tab="metrics">指标说明</button>
   <button data-tab="method">方法说明</button>
 </nav>
 <main>
@@ -190,6 +197,11 @@ tr:hover td{background:rgba(255,255,255,.02)}
     <div style="margin-bottom:10px"><select id="explainCat" class="btn"></select></div>
     <div class="scroll"><table id="explainTable"></table></div>
   </div>
+</section>
+
+<section class="tab-pane" id="tab-metrics">
+  <div class="card"><h3>指标说明与计算样例</h3><div class="desc">每个指标均给出定义、公式、以及用当前窗口真实数据逐步计算的过程。切换窗口后样例自动更新。</div></div>
+  <div class="grid g2" id="metricCards" style="margin-top:16px"></div>
 </section>
 
 <section class="tab-pane" id="tab-method">
@@ -674,9 +686,191 @@ function renderMethod(){
   document.getElementById('limitations').innerHTML=DATA.limitations.map(x=>`<li>${x}</li>`).join('');
 }
 
+/* metrics glossary: definition + formula + live worked example */
+function firstEvalPair(){
+  const fm=base.forecast_months, cats=base.charts.categories;
+  let fallback=null;
+  for(let ci=0;ci<cats.length;ci++){
+    const c=cats[ci];
+    for(let i=0;i<fm.length;i++){
+      if(!inWindow(fm[i],current.forecast_start,current.forecast_end))continue;
+      const p=c.pred[i];
+      if(p===null||p===undefined)continue;
+      const a=c.actual[i];
+      const row={cat:c.category,month:fm[i],actual:a,pred:p,seasonal:c.seasonal[i],
+                 low:c.low[i],high:c.high[i],raw_low:c.raw_low[i],raw_high:c.raw_high[i]};
+      if(a!==null&&a!==undefined)return row;
+      if(!fallback)fallback=row;
+    }
+  }
+  return fallback;
+}
+function coverageCount(){
+  const fm=base.forecast_months, cats=base.charts.categories;
+  let n=0,hit=0,hitRaw=0;
+  cats.forEach(c=>fm.forEach((m,i)=>{
+    if(!inWindow(m,current.forecast_start,current.forecast_end))return;
+    const a=c.actual[i],lo=c.low[i],hi=c.high[i],rlo=c.raw_low[i],rhi=c.raw_high[i];
+    if(a===null||a===undefined||lo===null||lo===undefined||hi===null||hi===undefined)return;
+    n++; if(a>=lo&&a<=hi)hit++;
+    if(rlo!==null&&rlo!==undefined&&rhi!==null&&rhi!==undefined&&a>=rlo&&a<=rhi)hitRaw++;
+  }));
+  return {n,hit,hitRaw};
+}
+function mcard(title,tag,def,formula,steps,read){
+  return `<div class="card"><h3>${title} <span class="mtag">${tag}</span></h3>`+
+    `<div class="mdef"><b style="color:var(--text)">定义：</b>${def}</div><div class="formula">公式：${formula}</div>`+
+    `<div class="mex"><b>用当前窗口算一遍</b>${steps.map(s=>`<span class="step">${s}</span>`).join('')}</div>`+
+    `<div class="mread"><b>怎么读：</b>${read}</div></div>`;
+}
+function renderMetrics(){
+  const mm=current.metrics.model, mo=current.model, pair=firstEvalPair();
+  const len=monthDiff(current.forecast_start,current.forecast_end)+1;
+  const labels=monthRange(current.forecast_start,current.forecast_end);
+  const cov=coverageCount();
+  const imp=current.metrics.improvement_vs_seasonal_naive_pct;
+  const baseS=current.metrics.baselines['季节朴素（t-12）'].smape;
+  const cards=[];
+  const noEval='当前窗口全部超出数据范围，没有实际值，误差类指标不计算。';
+  const absDiff=pair&&pair.actual!==null&&pair.actual!==undefined?Math.abs(pair.pred-pair.actual):null;
+  const smapeOne=absDiff!==null?200*absDiff/(Math.abs(pair.pred)+Math.abs(pair.actual)||1e-9):null;
+  const mapeOne=pair&&pair.actual?absDiff/Math.abs(pair.actual)*100:null;
+
+  cards.push(mcard('SMAPE','越低越好',
+    '对称平均绝对百分比误差。衡量预测平均偏离真实值多少百分比，0% 为完美。用相对误差而非绝对件数，因此大店小店可放在同一把尺子上比较。',
+    'SMAPE = 100/n × Σ 2|预测 − 实际| / (|预测| + |实际|)',
+    pair&&absDiff!==null?[
+      `取 ${pair.cat} 品类 ${pair.month}：实际 ${fmt(pair.actual)}，预测 ${fmt(pair.pred)}`,
+      `单项 = 2×|${fmt(pair.pred)} − ${fmt(pair.actual)}| / (${fmt(pair.pred)} + ${fmt(pair.actual)}) ×100 = <b>${smapeOne.toFixed(2)}%</b>`,
+      `当前窗口 ${mm.n} 个品类-月对全部照此计算并求平均 → 模型 SMAPE = <b>${mm.smape}</b>`
+    ]:[noEval],
+    '主指标。12% 表示平均错约 12%。分母用两者绝对值之和（对称），高估低估一视同仁；实际与预测都为 0 时该项按 0 处理。'));
+
+  cards.push(mcard('较基线改善','越高越好',
+    '模型相对"季节朴素"基线的准确率提升幅度。基线是不看数据、简单用去年同月（t-12）作为预测，作为参照下限。',
+    '改善% = (基线 SMAPE − 模型 SMAPE) / 基线 SMAPE × 100',
+    [
+      `季节朴素基线 SMAPE = <b>${baseS}</b>`,
+      `模型 SMAPE = <b>${mm.smape}</b>`,
+      `改善 = (${baseS} − ${mm.smape}) / ${baseS} ×100 = <b>${imp}%</b>`
+    ],
+    '正值表示比"照抄去年"更准。改善越大，说明模型学到的规律越有价值；若为负，说明模型还不如简单基线。'));
+
+  cards.push(mcard('区间覆盖率','越接近 80% 越好',
+    '真实值落在预测区间 [下界, 上界] 内的比例。检验区间是否"说到做到"：标 80% 区间，就该约有 80% 的真实值被罩住。',
+    '覆盖率 = 落入区间的品类-月数 / 可评估品类-月数 × 100',
+    [
+      `当前窗口可比对 ${cov.n} 个（可评估月 × 品类）`,
+      `校准后命中 ${cov.hit} 个 → ${cov.hit}/${cov.n} ×100 = <b>${mo.calibrated_interval_coverage}%</b>`,
+      `原始区间命中 ${cov.hitRaw} 个 → <b>${mo.raw_interval_coverage}%</b>`,
+      `校准偏移 c = ${mo.conformal_offset}（把区间整体加宽，使覆盖率靠近 80%）`
+    ],
+    '太低说明区间太窄、过于自信；太高说明区间太宽、没信息量。校准后应接近目标 80%。'));
+
+  cards.push(mcard('区间宽度','越窄越好',
+    '预测区间上界减下界，表示不确定性的大小。宽度和覆盖率要一起看：覆盖率达标的前提下，区间越窄越有用。',
+    '宽度 = 上界 − 下界',
+    pair&&pair.low!==null&&pair.high!==null?[
+      `取 ${pair.cat} 品类 ${pair.month}：区间 [${fmt(pair.low)}, ${fmt(pair.high)}]`,
+      `宽度 = ${fmt(pair.high)} − ${fmt(pair.low)} = <b>${fmt(pair.high-pair.low)}</b>`,
+      `当前窗口平均宽度：原始 ${fmt(mo.raw_interval_width)}，校准后 <b>${fmt(mo.calibrated_interval_width)}</b>`
+    ]:[noEval],
+    '校准会加宽区间（偏移量 c），因此校准后宽度大于原始宽度——这是用一点宽度换覆盖率达标。'));
+
+  cards.push(mcard('可评估月份','越大越好',
+    '窗口内有真实值、可以计算误差的月份数。超出数据范围（晚于 2026-12）的月份只有预测，没有实际值，不计入误差。',
+    '可评估月 = 窗口内 actual 非空的月份数',
+    [
+      `当前窗口 ${labels[0]} ~ ${labels[labels.length-1]}，共 ${len} 个月`,
+      `有实际值的月份：${current.evaluable_months} 个`,
+      `无实际值的月份：${len-current.evaluable_months} 个（未来月，只展示预测，不算误差）`
+    ],
+    '若窗口整体落在未来，可评估月为 0，此时 SMAPE 等指标无意义；看板只展示预测与区间。'));
+
+  cards.push(mcard('MAE','越低越好',
+    '平均绝对误差。预测与真实值平均差多少件（同单位）。直观，但受量纲影响，大数值品类会主导。',
+    'MAE = Σ|预测 − 实际| / n',
+    pair&&absDiff!==null?[
+      `取 ${pair.cat} 品类 ${pair.month}：|${fmt(pair.pred)} − ${fmt(pair.actual)}| = <b>${fmt(absDiff)}</b>`,
+      `当前窗口 ${mm.n} 个品类-月对取平均 → MAE = <b>${mm.mae}</b>`
+    ]:[noEval],
+    '单位为"件"。适合直观理解误差规模；跨品类比较时用 SMAPE 更公平。'));
+
+  cards.push(mcard('RMSE','越低越好',
+    '均方根误差。先平方再开方，对大误差惩罚更重——偶尔猜错很多会显著抬高 RMSE。',
+    'RMSE = √( Σ(预测 − 实际)² / n )',
+    pair&&absDiff!==null?[
+      `取 ${pair.cat} 品类 ${pair.month}：(预测 − 实际)² = ${fmt(absDiff)}² = <b>${fmt(absDiff*absDiff)}</b>`,
+      `全部求平均再开方 → RMSE = <b>${mm.rmse}</b>`
+    ]:[noEval],
+    '比 MAE 更"怕"离群的大错。若 RMSE 远大于 MAE，说明存在少数误差很大的月份。'));
+
+  cards.push(mcard('MAPE','越低越好',
+    '平均绝对百分比误差。按"相对真实值"的百分比算误差。缺点是真实值接近 0 时会放大到很大。',
+    'MAPE = 100/n × Σ |预测 − 实际| / |实际|',
+    pair&&mapeOne!==null?[
+      `取 ${pair.cat} 品类 ${pair.month}：|${fmt(pair.pred)} − ${fmt(pair.actual)}| / ${fmt(pair.actual)} ×100 = <b>${mapeOne.toFixed(2)}%</b>`,
+      `全部求平均 → MAPE = <b>${mm.mape}%</b>`
+    ]:[noEval],
+    '真实值为 0 时该项跳过。正因为这个缺陷，主指标改用对称的 SMAPE。'));
+
+  const cm=current.category_metrics[0];
+  if(cm){
+    const totalPred=current.category_metrics.reduce((a,x)=>a+x.forecast_units,0);
+    cards.push(mcard('预测销量 / 训练销量','看规模',
+      '某品类在训练期的实际销量合计，与当前窗口的预测销量合计。预测占比 = 该品类预测销量 ÷ 全部品类预测销量。',
+      '预测占比 = 品类预测销量 / 全部品类预测销量 × 100',
+      [
+        `${cm.category}：训练销量 <b>${fmt(cm.train_units)}</b>，当前窗口预测销量 <b>${fmt(cm.forecast_units)}</b>`,
+        `全部品类预测销量合计 = ${fmt(totalPred)}`,
+        `预测占比 = ${fmt(cm.forecast_units)} / ${fmt(totalPred)} ×100 = <b>${pct(cm.share)}</b>`
+      ],
+      '训练销量是历史规模，预测销量是未来窗口体量，二者口径不同（时间跨度不同），不要直接当增长率解读。'));
+  }
+
+  const le=current.explanation.local_explanations[0];
+  if(le&&le.top_factors&&le.top_factors.length){
+    const f=le.top_factors[0];
+    cards.push(mcard('局部贡献（代理模型）','解释单条预测',
+      '某次预测中，每个特征把预测值往上或往下推了多少。贡献 = 标准化特征值 × Ridge 代理模型系数；正为推高，负为拉低。',
+      '局部贡献_j = 标准化特征 z_j × 代理系数 β_j',
+      [
+        `取 ${le.category} 品类 ${le.month}：实际 ${fmt(le.actual)}，预测 ${fmt(le.predicted)}`,
+        `特征 ${f.feature}：标准化值 ${f.value} → 贡献 <b>${f.contribution}（${f.direction}）</b>`,
+        `该月前 ${le.top_factors.length} 个主要因子见"诊断与解释"页`
+      ],
+      '这是代理模型的近似解释，不等同于精确 SHAP 值；用于理解驱动方向，不用于精确归因。'));
+  }
+
+  const gi=current.explanation.global_importance.filter(x=>x.importance>0)[0]||current.explanation.global_importance[0];
+  if(gi){
+    cards.push(mcard('置换重要性','越高越重要',
+      '打乱某个特征后模型误差上升多少。误差上升越多，说明模型越依赖该特征。',
+      '重要性 = 打乱特征后的 MAE − 原始 MAE',
+      [
+        `依据：${current.model.importance_basis}`,
+        `特征 ${gi.feature}：打乱后 MAE 增加 <b>${gi.importance}</b>`,
+        `全部特征按重要性排序见"诊断与解释"页图表`
+      ],
+      '数值越正越重要；接近 0 表示该特征对当前预测几乎无影响。重要性是全局视角，不代表某一单条预测。'));
+  }
+
+  cards.push(mcard('钻取节点预测','份额映射',
+    '钻取树里任意节点的预测：先得到品类层预测，再乘以该节点在基准年（2025）的品类份额并求和。',
+    '节点预测 = Σ_c 品类预测_c × 节点品类份额_c',
+    [
+      `取品类 A：当前窗口预测 ${fmt(current.category_metrics[0]?current.category_metrics[0].forecast_units:0)}`,
+      `某节点该品类 2025 年份额见"钻取分析"页节点详情`,
+      `逐品类相乘后求和，得到该节点各月预测（随窗口切换实时重算）`
+    ],
+    '节点预测不是为每个节点单独训练的模型，而是由品类预测按历史份额映射得到；适合看结构分布，不保证每个节点的独立精度。'));
+
+  document.getElementById('metricCards').innerHTML=cards.join('');
+}
+
 function renderAll(){
   renderKpis(); renderOverviewCharts(); renderLineage();
-  showNode(selectedId); renderModel(); renderExplain(); renderMethod();
+  showNode(selectedId); renderModel(); renderExplain(); renderMethod(); renderMetrics();
 }
 initControls();
 current=buildView(base,DATA.meta.default_start,DATA.meta.default_end);
