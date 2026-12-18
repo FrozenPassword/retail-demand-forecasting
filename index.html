@@ -25,6 +25,11 @@ input[type=month]{color-scheme:dark}
 .range-card{margin-top:12px;padding:10px 14px;background:rgba(18,26,46,.75);border:1px solid var(--border);border-radius:10px;max-width:1100px}
 .range-head{display:flex;justify-content:space-between;align-items:center;gap:12px;font-size:12px;color:var(--muted);margin-bottom:8px}
 .range-label{color:var(--accent);font-weight:600}
+.range-preview{display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin-top:8px;padding:6px 10px;background:rgba(56,189,248,.06);border:1px solid rgba(56,189,248,.18);border-radius:8px;font-size:12px;color:var(--muted);min-height:30px}
+.range-preview .rp-item{color:var(--text)}
+.range-preview .rp-item b{color:var(--accent);font-weight:600}
+.range-preview .rp-tag{color:var(--accent2);font-size:11px}
+.range-preview.dragging{border-color:rgba(56,189,248,.5);background:rgba(56,189,248,.10)}
 .range-track{position:relative;height:34px;margin:0 14px;cursor:pointer;user-select:none;touch-action:none}
 .range-track:before{content:"";position:absolute;left:0;right:0;top:15px;height:4px;background:var(--border);border-radius:99px}
 .range-fill{position:absolute;top:15px;height:4px;background:linear-gradient(90deg,var(--accent),var(--accent2));border-radius:99px}
@@ -96,6 +101,7 @@ tr:hover td{background:rgba(255,255,255,.02)}
       <div class="range-handle end" id="handleEnd" title="拖动选择结束月"></div>
       <div class="range-ticks" id="rangeTicks"></div>
     </div>
+    <div class="range-preview" id="rangePreview"></div>
   </div>
 </header>
 <nav class="tabs">
@@ -338,7 +344,7 @@ function buildView(s, start, end){
 }
 
 /* draggable forecast range */
-let rangeMonths=[], rangeStartIdx=0, rangeEndIdx=0, draggingHandle=null, rangeRaf=null;
+let rangeMonths=[], rangeStartIdx=0, rangeEndIdx=0, draggingHandle=null;
 const rangePct = i => rangeMonths.length<=1 ? 0 : i/(rangeMonths.length-1)*100;
 function updateRangeVisual(){
   const p1=rangePct(rangeStartIdx), p2=rangePct(rangeEndIdx);
@@ -357,7 +363,7 @@ function setRangeMonths(s,start,end){
   rangeEndIdx=ei>=0?ei:Math.min(rangeMonths.length-1,rangeStartIdx+11);
   document.getElementById('rangeTicks').innerHTML=rangeMonths.map((m,i)=>
     `<span class="range-tick" data-idx="${i}">${m.slice(2)}</span>`).join('');
-  updateRangeVisual();
+  updateRangeVisual(); updateRangePreview(s);
 }
 function idxFromX(clientX){
   const rect=document.getElementById('rangeTrack').getBoundingClientRect();
@@ -365,10 +371,40 @@ function idxFromX(clientX){
   const p=Math.max(0,Math.min(1,(clientX-rect.left)/rect.width));
   return Math.round(p*(rangeMonths.length-1));
 }
-function scheduleRangeApply(){
-  if(rangeRaf)return;
-  const raf=window.requestAnimationFrame||(fn=>window.setTimeout(fn,16));
-  rangeRaf=raf(()=>{rangeRaf=null;applyWindow();});
+/* 轻量预览：直接从场景数组按窗口索引求和，不重建 view/图表，供拖拽时实时刷新 */
+function quickMetrics(s,start,end){
+  s=s||base;
+  const fm=s.forecast_months, wi=[];
+  fm.forEach((m,i)=>{if(inWindow(m,start,end))wi.push(i);});
+  if(!wi.length)return null;
+  const cats=s.charts.categories;
+  const model=metricOf(wi.flatMap(i=>cats.map(c=>[c.actual[i],c.pred[i]])));
+  const sea=metricOf(wi.flatMap(i=>cats.map(c=>[c.actual[i],c.seasonal[i]])));
+  const imp=sea.smape?+((sea.smape-model.smape)/sea.smape*100).toFixed(2):0;
+  let pred=0,covN=0,inAdj=0;
+  wi.forEach(i=>cats.forEach(c=>{
+    pred+=(c.pred[i]||0);
+    const a=c.actual[i],l=c.low[i],h=c.high[i];
+    if(a!==null&&a!==undefined&&l!==null&&l!==undefined&&h!==null&&h!==undefined){covN++;if(a>=l&&a<=h)inAdj++;}
+  }));
+  const evaluable=wi.filter(i=>s.charts.totals.actual[i]!==null&&s.charts.totals.actual[i]!==undefined).length;
+  return {months:wi.length,pred:+pred.toFixed(0),smape:model.smape,imp,
+          coverage:covN?+(inAdj/covN*100).toFixed(1):0,evaluable};
+}
+function updateRangePreview(s){
+  const el=document.getElementById('rangePreview');
+  const st=rangeMonths[rangeStartIdx], en=rangeMonths[rangeEndIdx];
+  if(!st||!en){el.innerHTML='';return;}
+  const q=quickMetrics(s,st,en);
+  if(!q){el.innerHTML='<span class="rp-tag">窗口无效</span>';return;}
+  el.innerHTML=`<span class="rp-tag">${draggingHandle?'实时预览 · 松手后更新全部图表':'当前窗口'}</span>`+
+    `<span class="rp-item">区间 <b>${st} ~ ${en}</b></span>`+
+    `<span class="rp-item">月数 <b>${q.months}</b></span>`+
+    `<span class="rp-item">预测销量 <b>${fmt(q.pred)}</b></span>`+
+    `<span class="rp-item">SMAPE <b>${q.smape}</b></span>`+
+    `<span class="rp-item">较基线 <b>${q.imp>=0?'-':'+'}${Math.abs(q.imp)}%</b></span>`+
+    `<span class="rp-item">区间覆盖 <b>${q.coverage}%</b></span>`+
+    `<span class="rp-item">可评估 <b>${q.evaluable}</b> 月</span>`;
 }
 function setRangeIndex(which,rawIdx){
   if(!rangeMonths.length)return;
@@ -384,21 +420,30 @@ function setRangeIndex(which,rawIdx){
   }
   document.getElementById('startInput').value=rangeMonths[rangeStartIdx];
   document.getElementById('endInput').value=rangeMonths[rangeEndIdx];
-  updateRangeVisual(); scheduleRangeApply();
+  updateRangeVisual(); updateRangePreview();
 }
 function bindRange(){
   const track=document.getElementById('rangeTrack');
   const hs=document.getElementById('handleStart'), he=document.getElementById('handleEnd');
-  hs.addEventListener('pointerdown',e=>{e.preventDefault();draggingHandle='start';if(e.pointerId!==undefined&&hs.setPointerCapture)hs.setPointerCapture(e.pointerId);});
-  he.addEventListener('pointerdown',e=>{e.preventDefault();draggingHandle='end';if(e.pointerId!==undefined&&he.setPointerCapture)he.setPointerCapture(e.pointerId);});
+  const preview=document.getElementById('rangePreview');
+  const endDrag=()=>{
+    if(!draggingHandle)return;
+    draggingHandle=null;
+    preview.classList.remove('dragging');
+    updateRangePreview();
+    applyWindow();
+  };
+  hs.addEventListener('pointerdown',e=>{e.preventDefault();draggingHandle='start';preview.classList.add('dragging');updateRangePreview();if(e.pointerId!==undefined&&hs.setPointerCapture)hs.setPointerCapture(e.pointerId);});
+  he.addEventListener('pointerdown',e=>{e.preventDefault();draggingHandle='end';preview.classList.add('dragging');updateRangePreview();if(e.pointerId!==undefined&&he.setPointerCapture)he.setPointerCapture(e.pointerId);});
   window.addEventListener('pointermove',e=>{if(draggingHandle)setRangeIndex(draggingHandle,idxFromX(e.clientX));});
-  window.addEventListener('pointerup',()=>{draggingHandle=null;});
-  window.addEventListener('pointercancel',()=>{draggingHandle=null;});
+  window.addEventListener('pointerup',endDrag);
+  window.addEventListener('pointercancel',endDrag);
   track.addEventListener('pointerdown',e=>{
     if(e.target.closest&&e.target.closest('.range-handle'))return;
     const idx=idxFromX(e.clientX);
     const which=Math.abs(idx-rangeStartIdx)<=Math.abs(idx-rangeEndIdx)?'start':'end';
     setRangeIndex(which,idx);
+    applyWindow();
   });
 }
 
