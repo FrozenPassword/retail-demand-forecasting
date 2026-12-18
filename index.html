@@ -208,6 +208,7 @@ const fmt = n => (n===null||n===undefined||Number.isNaN(n)) ? '-' : Number(n).to
 const pct = n => (n===null||n===undefined||Number.isNaN(n)) ? '-' : Number(n).toFixed(1)+'%';
 const monthNum = m => {const a=m.split('-');return Number(a[0])*12+Number(a[1]);};
 const monthDiff = (a,b) => monthNum(b)-monthNum(a);
+const shiftMonth = (m,d) => {const n=monthNum(m)+d;return String(Math.floor((n-1)/12)).padStart(4,'0')+'-'+String(((n-1)%12)+1).padStart(2,'0');};
 const inWindow = (m,s,e) => monthDiff(s,m)>=0 && monthDiff(m,e)>=0;
 function monthRange(s,e){const out=[];let x=monthNum(s), y=monthNum(e);for(;x<=y;x++)out.push(String(Math.floor((x-1)/12)).padStart(4,'0')+'-'+String(((x-1)%12)+1).padStart(2,'0'));return out;}
 
@@ -460,9 +461,9 @@ function applyWindow(){
   const st=document.getElementById('startInput').value;
   const en=document.getElementById('endInput').value;
   if(!te){alert('请选择训练截至月份。');return;}
-  if(!DATA.meta.months.includes(te)){alert(`训练截至月份 ${te} 没有数据。请从 ${DATA.meta.months[0]} ~ ${DATA.meta.months[DATA.meta.months.length-1]} 中重新选择。`);return;}
+  if(!DATA.meta.months.includes(te)){alert(`训练截至月份 ${te} 没有数据。数据仅覆盖 ${DATA.meta.months[0]} ~ ${DATA.meta.months[DATA.meta.months.length-1]}。请重新选择。`);return;}
   const s=scenarioById[te];
-  if(!s){alert(`训练截至月份 ${te} 虽有数据，但历史不足 24 个月，无法形成完整滞后特征。请从 ${DATA.meta.valid_train_months[0]} ~ ${DATA.meta.valid_train_months[DATA.meta.valid_train_months.length-1]} 中重新选择。`);return;}
+  if(!s){alert(`训练截至月份 ${te} 历史不足 24 个月，无法形成完整滞后特征。可选范围 ${DATA.meta.valid_train_months[0]} ~ ${DATA.meta.valid_train_months[DATA.meta.valid_train_months.length-1]}。请重新选择。`);return;}
   if(!st||!en){alert('请选择预测起始月和结束月。');return;}
   if(st<s.forecast_min||st>s.forecast_max){alert(`训练截至 ${te} 时，预测起始月需在 ${s.forecast_min} ~ ${s.forecast_max} 之间。请重新选择。`);return;}
   if(en<s.forecast_min||en>s.forecast_max){alert(`训练截至 ${te} 时，预测结束月需在 ${s.forecast_min} ~ ${s.forecast_max} 之间。请重新选择。`);return;}
@@ -474,18 +475,19 @@ function applyWindow(){
 }
 function initControls(){
   const te=document.getElementById('trainEndInput');
-  te.min=DATA.meta.valid_train_months[0]; te.max=DATA.meta.valid_train_months[DATA.meta.valid_train_months.length-1];
+  const dataMin=DATA.meta.months[0], dataMax=DATA.meta.months[DATA.meta.months.length-1];
+  te.min=shiftMonth(dataMin,-12); te.max=shiftMonth(dataMax,12);
   te.value=DATA.meta.default_scenario;
   bindRange();
   fillDefaults(te.value);
   te.addEventListener('change',()=>{
     const v=te.value;
     if(!DATA.meta.months.includes(v)){
-      alert(`训练截至月份 ${v} 没有数据。已恢复为上一个有效月份 ${base.train_end}。`);
+      alert(`训练截至月份 ${v} 没有数据。数据仅覆盖 ${DATA.meta.months[0]} ~ ${DATA.meta.months[DATA.meta.months.length-1]}。已恢复为上一个有效月份 ${base.train_end}。`);
       te.value=base.train_end; fillDefaults(te.value); applyWindow(); return;
     }
     if(!scenarioById[v]){
-      alert(`训练截至月份 ${v} 历史不足 24 个月。已恢复为上一个有效月份 ${base.train_end}。`);
+      alert(`训练截至月份 ${v} 历史不足 24 个月，无法形成完整滞后特征。可选范围 ${DATA.meta.valid_train_months[0]} ~ ${DATA.meta.valid_train_months[DATA.meta.valid_train_months.length-1]}。已恢复为上一个有效月份 ${base.train_end}。`);
       te.value=base.train_end; fillDefaults(te.value); applyWindow(); return;
     }
     fillDefaults(v); applyWindow();
