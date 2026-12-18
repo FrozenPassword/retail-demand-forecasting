@@ -1,3 +1,54 @@
+# 零售需求预测 · 公开数据重跑版（中文看板）
+
+本 Fork 在原始项目基础上，使用公开数据集重跑预测，并把看板改为中文，新增数据血缘追溯、钻取分析和模型结果解释。
+
+## 当前版本速览
+
+- **数据**：Kaggle [Retail Sales Forecast Dataset 2026](https://www.kaggle.com/datasets/mmumairkhattak/retail-sales-forecast-dataset-2026)（合成数据，MIT 许可），25,000 笔交易，100 门店 × 500 商品，实际覆盖 **2023-01 ~ 2026-12**。
+- **范围说明**：公开渠道未找到同粒度、可公开下载的 2021–2022 数据，因此不编造、不外推该区间。
+- **建模粒度**：品类 × 月（7 个品类 × 48 个月 = 336 个面板单元）。原始日粒度过于稀疏，不适合 500 条日序列。
+- **训练 / 测试**：2023-01~2025-12 / 2026-01~2026-12，严格按时间切分，不随机打乱。
+- **模型**：`HistGradientBoostingRegressor`；基线：季节朴素 t-12、趋势朴素、3 月移动平均。
+- **结果**：模型 SMAPE **11.95**，相对季节朴素基线 15.80 改善 **24.35%**；校准后 80% 区间覆盖率 75.0%。
+- **看板**：6 个中文标签页（总览 / 数据血缘 / 钻取分析 / 预测与模型 / 诊断与解释 / 方法说明）。
+
+## 运行当前版本
+
+```bash
+python -m venv .venv
+.venv\Scripts\pip install -r requirements.txt
+.venv\Scripts\python analysis/retail_forecast_v2.py
+.venv\Scripts\python analysis/build_dashboard_v2.py
+```
+
+打开 `index.html` 即可查看。完整逻辑见 `analysis/FINDINGS_v2.md`。
+
+## 新增文件
+
+- `analysis/retail_forecast_v2.py`：清洗、聚合、特征、训练、区间校准、评估、血缘与钻取导出。
+- `analysis/build_dashboard_v2.py`：把 `dashboard_data_v2.json` 注入 `index.html`。
+- `analysis/dashboard_data_v2.json`：看板全部数据、血缘、钻取与解释。
+- `analysis/FINDINGS_v2.md`：模型逻辑与结果报告。
+- `data/public_2021_2026/raw/`：下载的公开原始数据。
+
+## 数据血缘与钻取
+
+- **血缘**：7 步（下载 → 清洗 → 聚合 → 特征 → 切分 → 训练校准 → 评估），每步含输入/输出、行数、规则、哈希、代码位置。
+- **钻取路径**：全部 → 区域 → 城市 → 门店类型 → 品类 → Top3 商品。节点预测 = 品类预测 × 节点 2025 年品类占比。
+- **结果解释**：置换重要性看全局，Ridge 代理模型看局部贡献；公式与边界在看板“方法说明”和 `FINDINGS_v2.md` 中。
+
+## 当前版本局限
+
+- 公开数据为合成数据，不代表真实零售市场。
+- 实际覆盖 2023–2026，未提供同粒度 2021–2022 开放数据。
+- 25,000 笔交易分散在 100 店 × 500 商品，因此改用品类-月度粒度。
+- 钻取节点的预测由品类预测按占比映射，不是为每个节点单独训练的模型。
+- 局部贡献为代理模型近似，不等同于精确 SHAP 值。
+
+---
+
+## 原始项目说明（历史版本，2013–2017）
+
 # Forecasting Retail Demand — 500 store-item series (2013–2017)
 
 A **hierarchical, many-series time-series forecasting** project: predict daily unit sales for **500 store-item combinations** (10 stores × 50 items, ~913,000 rows, 5 years) using a single *global* model. The point isn't one hero number — it's **doing many-series forecasting correctly**: a real baseline to beat, strictly time-ordered validation, one global model instead of 500 fragile per-series ones, point forecasts *and* calibrated prediction intervals, and honest error metrics on a period the model never saw.
@@ -57,7 +108,7 @@ git push origin main
 ### 提交前检查
 
 - 每个提交只做一件事，标题使用 `feat:` / `fix:` / `docs:` / `refactor:` / `test:` 前缀。
-- 改动分析脚本或数据后，重跑 `python analysis/retail_forecast.py`，确认生成的图表和 `analysis/FINDINGS.md` 与代码一致。
+- 改动原始分析脚本后，重跑 `python analysis/retail_forecast.py`；改动新版流水线后，重跑 `analysis/retail_forecast_v2.py` 与 `analysis/build_dashboard_v2.py`，确认 `dashboard_data_v2.json`、`FINDINGS_v2.md` 和 `index.html` 与代码一致。
 - 不要提交密钥、Token 或本地缓存文件。
 - 大文件（如重新生成的 `charts/*.png`）仅在确实需要时提交。
 
