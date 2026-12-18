@@ -1,4 +1,4 @@
-"""Build the Chinese rolling-forecast dashboard index.html."""
+"""Build the Chinese custom-window dashboard index.html."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>零售需求预测 · 滚动预测看板</title>
+<title>零售需求预测 · 自定义窗口看板</title>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 <style>
 :root{
@@ -31,8 +31,9 @@ header h1{margin:0;font-size:23px;letter-spacing:.5px}
 header .sub{margin-top:6px;color:var(--muted);font-size:13px}
 .badge{display:inline-block;padding:2px 9px;border-radius:999px;background:rgba(56,189,248,.12);color:var(--accent);border:1px solid rgba(56,189,248,.35);font-size:12px;margin-right:8px}
 .scenario-bar{display:flex;align-items:center;gap:10px;margin-top:12px;flex-wrap:wrap}
-.scenario-bar label{font-size:12px;color:var(--muted)}
-select,input.search{background:var(--panel2);border:1px solid var(--border);color:var(--text);padding:7px 10px;border-radius:8px;font-size:13px}
+.scenario-bar label{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:6px}
+select,input.search,input[type=month]{background:var(--panel2);border:1px solid var(--border);color:var(--text);padding:7px 10px;border-radius:8px;font-size:13px}
+input[type=month]{color-scheme:dark}
 .tabs{display:flex;gap:4px;padding:10px 28px 0;border-bottom:1px solid var(--border);overflow-x:auto}
 .tabs button{background:transparent;border:0;color:var(--muted);padding:10px 16px;cursor:pointer;font-size:14px;white-space:nowrap;border-bottom:2px solid transparent}
 .tabs button:hover{color:var(--text)}
@@ -78,11 +79,13 @@ tr:hover td{background:rgba(255,255,255,.02)}
 </head>
 <body>
 <header>
-  <h1><span class="badge">滚动预测</span>零售需求预测 · 交互式看板</h1>
-  <div class="sub">公开零售数据 ｜ 品类 × 月建模 ｜ 训练截止月可调 ｜ 模拟新数据到达后预测未来 12 个月 ｜ 全链路血缘与基础数据钻取</div>
+  <h1><span class="badge">自定义窗口</span>零售需求预测 · 交互式看板</h1>
+  <div class="sub">公开零售数据 ｜ 品类 × 月建模 ｜ 训练截至月与预测起止月自选 ｜ 全链路血缘与基础数据钻取</div>
   <div class="scenario-bar">
-    <label for="scenarioSelect">训练截止月 / 预测场景</label>
-    <select id="scenarioSelect"></select>
+    <label for="trainEndInput">训练截至月 <input type="month" id="trainEndInput"></label>
+    <label for="startInput">预测起始 <input type="month" id="startInput"></label>
+    <label for="endInput">预测结束 <input type="month" id="endInput"></label>
+    <button class="btn" id="applyBtn">应用窗口</button>
     <span class="note" id="scenarioHint"></span>
   </div>
 </header>
@@ -98,12 +101,12 @@ tr:hover td{background:rgba(255,255,255,.02)}
 <section class="tab-pane active" id="tab-overview">
   <div class="grid g4" id="kpis"></div>
   <div class="grid g2" style="margin-top:16px">
-    <div class="card"><h3>月度总需求：实际 vs 预测</h3><div class="desc">阴影为校准后的 80% 预测区间；仅当前场景的预测期有预测线</div><div class="chart-box tall"><canvas id="chartTotal"></canvas></div></div>
-    <div class="card"><h3>各品类月度实际销量</h3><div class="desc">7 个品类，2023-01 ~ 2026-12</div><div class="chart-box tall"><canvas id="chartCat"></canvas></div></div>
+    <div class="card"><h3>月度总需求：实际 vs 预测</h3><div class="desc">阴影为校准后的 80% 预测区间；仅当前选择窗口有预测线</div><div class="chart-box tall"><canvas id="chartTotal"></canvas></div></div>
+    <div class="card"><h3>各品类月度实际销量</h3><div class="desc">实际数据止于 2026-12；未来月份只在预测图中展示</div><div class="chart-box tall"><canvas id="chartCat"></canvas></div></div>
   </div>
   <div class="card" style="margin-top:16px">
-    <h3>品类维度明细（当前场景）</h3>
-    <div class="desc">按品类查看训练销量、未来 12 个月预测、区间、SMAPE 与预测占比</div>
+    <h3>品类维度明细（当前窗口）</h3>
+    <div class="desc">按品类查看训练销量、当前窗口预测、区间、SMAPE 与预测占比</div>
     <div class="scroll"><table id="catTableOverview"></table></div>
   </div>
   <div class="grid g3" style="margin-top:16px">
@@ -130,8 +133,8 @@ tr:hover td{background:rgba(255,255,255,.02)}
       <div id="tree"></div>
     </div>
     <div>
-      <div class="card"><h3 id="nodeTitle">选择一个节点开始钻取</h3><div class="desc">全部 → 区域 → 城市 → 门店类型 → 品类 → Top3 商品；可在下方继续钻取到基础交易数据</div><div id="nodeKpis" class="grid g4"></div><div id="nodeDims" class="note" style="margin-top:10px"></div></div>
-      <div class="card" style="margin-top:16px"><h3>节点实际与预测（随场景切换）</h3><div class="desc">节点预测 = Σ 品类预测 × 节点 2025 年该品类占全局品类的份额</div><div class="chart-box tall"><canvas id="chartNode"></canvas></div></div>
+      <div class="card"><h3 id="nodeTitle">选择一个节点开始钻取</h3><div class="desc">全部 → 区域 → 城市 → 门店类型 → 品类 → Top3 商品；可继续钻取到基础交易数据</div><div id="nodeKpis" class="grid g4"></div><div id="nodeDims" class="note" style="margin-top:10px"></div></div>
+      <div class="card" style="margin-top:16px"><h3>节点实际与预测（随窗口切换）</h3><div class="desc">节点预测 = Σ 品类预测 × 节点 2025 年该品类占全局品类的份额</div><div class="chart-box tall"><canvas id="chartNode"></canvas></div></div>
       <div class="card" style="margin-top:16px"><h3>基础数据钻取</h3><div class="desc" id="rawInfo">选择节点后展示对应交易明细</div><div class="scroll"><table id="rawTable"></table></div></div>
     </div>
   </div>
@@ -139,20 +142,20 @@ tr:hover td{background:rgba(255,255,255,.02)}
 
 <section class="tab-pane" id="tab-model">
   <div class="grid g2">
-    <div class="card"><h3>模型配置（当前场景）</h3><div id="modelInfo" class="kv"></div></div>
-    <div class="card"><h3>指标对比（当前预测期）</h3><div class="scroll"><table id="metricTable"></table></div></div>
+    <div class="card"><h3>模型配置（当前训练截止月）</h3><div id="modelInfo" class="kv"></div></div>
+    <div class="card"><h3>指标对比（当前窗口重算）</h3><div class="scroll"><table id="metricTable"></table></div></div>
   </div>
   <div class="grid g2" style="margin-top:16px">
     <div class="card"><h3>SMAPE 对比（越低越好）</h3><div class="chart-box small"><canvas id="chartMetric"></canvas></div></div>
-    <div class="card"><h3>当前场景各品类预测</h3><div class="chart-box small"><canvas id="chartCatForecast"></canvas></div></div>
+    <div class="card"><h3>当前窗口各品类预测</h3><div class="chart-box small"><canvas id="chartCatForecast"></canvas></div></div>
   </div>
   <div class="card" style="margin-top:16px"><h3>品类维度明细</h3><div class="scroll"><table id="catTableModel"></table></div></div>
-  <div class="card" style="margin-top:16px"><h3>区间校准效果</h3><div id="intervalInfo"></div></div>
+  <div class="card" style="margin-top:16px"><h3>区间校准效果（当前窗口）</h3><div id="intervalInfo"></div></div>
 </section>
 
 <section class="tab-pane" id="tab-explain">
   <div class="grid g2">
-    <div class="card"><h3>全局特征重要性（置换法）</h3><div class="desc">数值 = 打乱该特征后 MAE 的增加量</div><div class="chart-box tall"><canvas id="chartImportance"></canvas></div></div>
+    <div class="card"><h3>全局特征重要性（置换法）</h3><div class="desc" id="impBasis"></div><div class="chart-box tall"><canvas id="chartImportance"></canvas></div></div>
     <div class="card"><h3>模型结果为什么可信</h3><div id="logicCards"></div></div>
   </div>
   <div class="card" style="margin-top:16px">
@@ -165,7 +168,7 @@ tr:hover td{background:rgba(255,255,255,.02)}
 <section class="tab-pane" id="tab-method">
   <div class="grid g2">
     <div class="card"><h3>数据与范围</h3><div id="sourceInfo"></div><h3 style="margin-top:16px">建模粒度</h3><p class="note">原始交易 25,000 笔，分布在 100 门店 × 500 商品 × 48 个月。日粒度下大量单元格为零，直接拟合 500 条日序列会过拟合噪声。因此聚合成 7 个品类 × 48 个月。</p></div>
-    <div class="card"><h3>滚动预测协议</h3><ul><li>训练截止月可配置（顶部下拉框）。</li><li>模拟截止月后一个月的数据到达。</li><li>预测随后 12 个月；若超出数据范围则以实际可得月份为止。</li><li>所有销量与外部特征至少滞后 12 个月，避免未来信息泄漏。</li></ul><h3 style="margin-top:16px">防泄漏特征</h3><ul id="featureRules"></ul></div>
+    <div class="card"><h3>自定义窗口协议</h3><ul><li>顶部选择训练截至月；系统校验数据存在且历史不少于 24 个月，否则弹窗提示重选。</li><li>若截止月次月数据已到达，则作为可见的新数据月。</li><li>选择预测起止月；最长 12 个月，不超出该场景信息边界。</li><li>超出 2026-12 的预测月份无实际值，不参与误差计算。</li><li>所有销量与外部特征至少滞后 12 个月，避免未来信息泄漏。</li></ul><h3 style="margin-top:16px">防泄漏特征</h3><ul id="featureRules"></ul></div>
   </div>
   <div class="grid g2" style="margin-top:16px">
     <div class="card"><h3>公式说明</h3><div class="formula">SMAPE = 100/n × Σ 2|预测 - 实际| / (|预测| + |实际|)</div><div class="formula">区间 = [P10 - c, P90 + c]；c = 校准集 max(P10 - y, y - P90, 0) 的 80% 分位数</div><div class="formula">局部贡献_j = β_j × z_j；z 为标准化特征，β 为代理模型系数</div><div class="formula">钻取预测 = Σ_c 品类预测_c × 节点 2025 年品类份额_c</div></div>
@@ -177,11 +180,21 @@ tr:hover td{background:rgba(255,255,255,.02)}
 <script>
 const DATA = __DATA__;
 const charts = {};
-let current = DATA.default;
+const chartMonths = DATA.meta.chart_months;
+const chartMonthIndex = {};
+chartMonths.forEach((m,i)=>chartMonthIndex[m]=i);
+const scenarioById = {};
+DATA.scenarios.forEach(s=>scenarioById[s.id]=s);
+let base = scenarioById[DATA.meta.default_scenario];
+let current = null;
 let selectedId = 'root';
 const expanded = new Set(['root']);
 const fmt = n => (n===null||n===undefined||Number.isNaN(n)) ? '-' : Number(n).toLocaleString('zh-CN',{maximumFractionDigits:1});
-const pct = n => (n===null||n===undefined) ? '-' : Number(n).toFixed(1)+'%';
+const pct = n => (n===null||n===undefined||Number.isNaN(n)) ? '-' : Number(n).toFixed(1)+'%';
+const monthNum = m => {const a=m.split('-');return Number(a[0])*12+Number(a[1]);};
+const monthDiff = (a,b) => monthNum(b)-monthNum(a);
+const inWindow = (m,s,e) => monthDiff(s,m)>=0 && monthDiff(m,e)>=0;
+function monthRange(s,e){const out=[];let x=monthNum(s), y=monthNum(e);for(;x<=y;x++)out.push(String(Math.floor((x-1)/12)).padStart(4,'0')+'-'+String(((x-1)%12)+1).padStart(2,'0'));return out;}
 
 function mkChart(id, config){
   const el = document.getElementById(id);
@@ -192,7 +205,7 @@ function mkChart(id, config){
 const baseOptions = {
   responsive:true, maintainAspectRatio:false,
   plugins:{legend:{labels:{color:'#94a3b8',boxWidth:12}},tooltip:{}},
-  scales:{x:{ticks:{color:'#94a3b8',maxTicksLimit:14},grid:{color:'rgba(148,163,184,.08)'}},
+  scales:{x:{ticks:{color:'#94a3b8',maxTicksLimit:16},grid:{color:'rgba(148,163,184,.08)'}},
           y:{ticks:{color:'#94a3b8'},grid:{color:'rgba(148,163,184,.08)'}}}
 };
 
@@ -204,45 +217,190 @@ document.querySelectorAll('.tabs button').forEach(b=>b.addEventListener('click',
   Object.values(charts).forEach(c=>c.resize());
 }));
 
-/* scenario */
-function initScenarios(){
-  const sel=document.getElementById('scenarioSelect');
-  sel.innerHTML=DATA.scenarios.map(s=>`<option value="${s.id}">${s.train_end} → 预测 ${s.forecast_start} ~ ${s.forecast_end}</option>`).join('');
-  sel.value=current.id;
-  sel.addEventListener('change',()=>{
-    current=DATA.scenarios.find(s=>s.id===sel.value)||DATA.default;
-    renderAll();
-  });
+function metricOf(pairs){
+  const v=pairs.filter(x=>x[0]!==null&&x[0]!==undefined&&x[1]!==null&&x[1]!==undefined);
+  if(!v.length) return {mae:0,rmse:0,mape:0,smape:0,n:0};
+  const y=v.map(x=>Number(x[0])), p=v.map(x=>Number(x[1]));
+  const n=y.length;
+  const mae=y.reduce((s,x,i)=>s+Math.abs(p[i]-x),0)/n;
+  const rmse=Math.sqrt(y.reduce((s,x,i)=>s+(p[i]-x)**2,0)/n);
+  const nz=y.map((x,i)=>[x,p[i]]).filter(x=>x[0]!==0);
+  const mape=nz.length?nz.reduce((s,x)=>s+Math.abs((x[0]-x[1])/x[0]),0)/nz.length*100:0;
+  const smape=y.reduce((s,x,i)=>s+2*Math.abs(p[i]-x)/(Math.abs(x)+Math.abs(p[i])||1e-9),0)/n*100;
+  return {mae:+mae.toFixed(4),rmse:+rmse.toFixed(4),mape:+mape.toFixed(4),smape:+smape.toFixed(4),n};
 }
+function pairsFor(baseWindow, catIdx, predKey){
+  const c=catIdx===null?null:base.charts.categories[catIdx];
+  const out=[];
+  baseWindow.forEach(i=>{
+    const actual=c?c.actual[i]:base.charts.totals.actual[i];
+    const pred=c?c[predKey][i]:base.charts.totals[predKey][i];
+    if(actual!==null&&actual!==undefined&&pred!==null&&pred!==undefined) out.push([actual,pred]);
+  });
+  return out;
+}
+function seriesFor(source, start, end){
+  const out=Array(chartMonths.length).fill(null);
+  base.forecast_months.forEach((m,i)=>{if(inWindow(m,start,end)){const j=chartMonthIndex[m];if(j!==undefined)out[j]=source[i];}});
+  return out;
+}
+function buildView(s, start, end){
+  const fm=s.forecast_months;
+  const wi=[];
+  fm.forEach((m,i)=>{if(inWindow(m,start,end))wi.push(i);});
+  if(!wi.length)return null;
+  const t=s.charts.totals;
+  const view={
+    ...s,
+    forecast_start:start, forecast_end:end,
+    charts:{totals:{},categories:[]},
+    metrics:{model:null,aggregate_model:null,baselines:{},improvement_vs_seasonal_naive_pct:0,interval_coverage:{raw:0,calibrated:0}},
+    model:{...s.model},
+    category_metrics:[],
+    explanation:{global_importance:s.explanation.global_importance,local_explanations:[]}
+  };
+  view.charts.totals={
+    actual:seriesFor(t.actual,start,end),
+    forecast:seriesFor(t.pred,start,end),
+    lower:seriesFor(t.low,start,end),
+    upper:seriesFor(t.high,start,end)
+  };
+  s.charts.categories.forEach(c=>{
+    view.charts.categories.push({
+      category:c.category,
+      actual:seriesFor(c.actual,start,end),
+      forecast:seriesFor(c.pred,start,end),
+      lower:seriesFor(c.low,start,end),
+      upper:seriesFor(c.high,start,end)
+    });
+  });
+  view.metrics.model=metricOf(wi.flatMap(i=>s.charts.categories.map((c,ci)=>[c.actual[i],c.pred[i]])));
+  ['seasonal','trend','ma'].forEach(k=>{
+    view.metrics.baselines[k==='seasonal'?'季节朴素（t-12）':k==='trend'?'趋势朴素（t-12 × 类别增长率）':'3 月移动平均（t-12~t-14）']=
+      metricOf(wi.flatMap(i=>s.charts.categories.map(c=>[c.actual[i],c[k][i]])));
+  });
+  const aggPairs=[];
+  wi.forEach(i=>{
+    let a=null,p=null;
+    s.charts.categories.forEach(c=>{
+      if(c.actual[i]!==null&&c.actual[i]!==undefined)a=(a||0)+c.actual[i];
+      if(c.pred[i]!==null&&c.pred[i]!==undefined)p=(p||0)+c.pred[i];
+    });
+    if(a!==null&&p!==null)aggPairs.push([a,p]);
+  });
+  view.metrics.aggregate_model=metricOf(aggPairs);
+  const baseSmape=view.metrics.baselines['季节朴素（t-12）'].smape;
+  view.metrics.improvement_vs_seasonal_naive_pct=baseSmape?+((baseSmape-view.metrics.model.smape)/baseSmape*100).toFixed(2):0;
+  let inRaw=0,inAdj=0,covN=0,rawW=0,adjW=0,wN=0;
+  s.charts.categories.forEach(c=>wi.forEach(i=>{
+    const a=c.actual[i],rlo=c.raw_low[i],rhi=c.raw_high[i],lo=c.low[i],hi=c.high[i];
+    if(a!==null&&a!==undefined&&lo!==null&&lo!==undefined&&hi!==null&&hi!==undefined){
+      covN++;
+      if(a>=lo&&a<=hi)inAdj++;
+      if(rlo!==null&&rlo!==undefined&&rhi!==null&&rhi!==undefined&&a>=rlo&&a<=rhi)inRaw++;
+    }
+    if(rlo!==null&&rlo!==undefined&&rhi!==null&&rhi!==undefined){rawW+=rhi-rlo;wN++;}
+    if(lo!==null&&lo!==undefined&&hi!==null&&hi!==undefined)adjW+=hi-lo;
+  }));
+  view.model.calibrated_interval_coverage=covN?+(inAdj/covN*100).toFixed(2):0;
+  view.model.raw_interval_coverage=covN?+(inRaw/covN*100).toFixed(2):0;
+  view.model.calibrated_interval_width=wN?+(adjW/wN).toFixed(2):0;
+  view.model.raw_interval_width=wN?+(rawW/wN).toFixed(2):0;
+  view.metrics.interval_coverage={raw:view.model.raw_interval_coverage,calibrated:view.model.calibrated_interval_coverage};
+  const totalPred=wi.reduce((sum,i)=>sum+s.charts.categories.reduce((a,c)=>a+(c.pred[i]||0),0),0);
+  s.category_metrics.forEach((cm,ci)=>{
+    const c=s.charts.categories[ci];
+    const pairs=wi.map(i=>[c.actual[i],c.pred[i]]);
+    const m=metricOf(pairs);
+    const fp=wi.reduce((a,i)=>a+(c.pred[i]||0),0);
+    view.category_metrics.push({
+      ...cm,
+      forecast_units:+fp.toFixed(2),
+      lower:+wi.reduce((a,i)=>a+(c.low[i]||0),0).toFixed(2),
+      upper:+wi.reduce((a,i)=>a+(c.high[i]||0),0).toFixed(2),
+      smape:m.smape,
+      share:totalPred?+(fp/totalPred*100).toFixed(2):0
+    });
+  });
+  view.explanation.local_explanations=s.explanation.local_explanations.filter(x=>inWindow(x.month,start,end));
+  view.evaluable_months=wi.filter(i=>s.charts.totals.actual[i]!==null&&s.charts.totals.actual[i]!==undefined).length;
+  view.split_rule=`训练截至 ${s.train_end}`+(s.has_new_data?`；模拟 ${s.new_data_month} 数据到达`:'；无新数据月')+`；预测 ${start} ~ ${end}（${monthDiff(start,end)+1} 个月）`;
+  return view;
+}
+
+/* controls */
+function fillDefaults(te){
+  const s=scenarioById[te]; if(!s)return;
+  const st=document.getElementById('startInput'), en=document.getElementById('endInput');
+  st.min=s.forecast_min; st.max=s.forecast_max; en.min=s.forecast_min; en.max=s.forecast_max;
+  st.value=s.default_start; en.value=s.default_end;
+}
+function applyWindow(){
+  const te=document.getElementById('trainEndInput').value;
+  const st=document.getElementById('startInput').value;
+  const en=document.getElementById('endInput').value;
+  if(!te){alert('请选择训练截至月份。');return;}
+  if(!DATA.meta.months.includes(te)){alert(`训练截至月份 ${te} 没有数据。请从 ${DATA.meta.months[0]} ~ ${DATA.meta.months[DATA.meta.months.length-1]} 中重新选择。`);return;}
+  const s=scenarioById[te];
+  if(!s){alert(`训练截至月份 ${te} 虽有数据，但历史不足 ${DATA.meta.valid_train_months.length?24:24} 个月，无法形成完整滞后特征。请从 ${DATA.meta.valid_train_months[0]} ~ ${DATA.meta.valid_train_months[DATA.meta.valid_train_months.length-1]} 中重新选择。`);return;}
+  if(!st||!en){alert('请选择预测起始月和结束月。');return;}
+  if(st<s.forecast_min||st>s.forecast_max){alert(`训练截至 ${te} 时，预测起始月需在 ${s.forecast_min} ~ ${s.forecast_max} 之间。请重新选择。`);return;}
+  if(en<s.forecast_min||en>s.forecast_max){alert(`训练截至 ${te} 时，预测结束月需在 ${s.forecast_min} ~ ${s.forecast_max} 之间。请重新选择。`);return;}
+  if(en<st){alert('预测结束月不能早于起始月。请重新选择。');return;}
+  if(monthDiff(st,en)+1>12){alert('预测窗口最长 12 个月。请缩短起止范围。');return;}
+  const v=buildView(s,st,en);
+  if(!v){alert('预测窗口无效，请重新选择。');return;}
+  base=s; current=v; renderAll();
+}
+function initControls(){
+  const te=document.getElementById('trainEndInput');
+  te.min=DATA.meta.valid_train_months[0]; te.max=DATA.meta.valid_train_months[DATA.meta.valid_train_months.length-1];
+  te.value=DATA.meta.default_scenario;
+  fillDefaults(te.value);
+  te.addEventListener('change',()=>{
+    const v=te.value;
+    if(!DATA.meta.months.includes(v)){
+      alert(`训练截至月份 ${v} 没有数据。已恢复为上一个有效月份 ${base.train_end}。`);
+      te.value=base.train_end; fillDefaults(te.value); applyWindow(); return;
+    }
+    if(!scenarioById[v]){
+      alert(`训练截至月份 ${v} 历史不足 24 个月。已恢复为上一个有效月份 ${base.train_end}。`);
+      te.value=base.train_end; fillDefaults(te.value); applyWindow(); return;
+    }
+    fillDefaults(v); applyWindow();
+  });
+  document.getElementById('startInput').addEventListener('change',applyWindow);
+  document.getElementById('endInput').addEventListener('change',applyWindow);
+  document.getElementById('applyBtn').addEventListener('click',applyWindow);
+}
+
 function catTableHtml(){
   return '<thead><tr><th>品类</th><th>训练销量</th><th>预测销量</th><th>区间下界</th><th>区间上界</th><th>SMAPE</th><th>预测占比</th></tr></thead><tbody>'+
     current.category_metrics.map(c=>`<tr><td>${c.category}</td><td>${fmt(c.train_units)}</td><td>${fmt(c.forecast_units)}</td><td>${fmt(c.lower)}</td><td>${fmt(c.upper)}</td><td>${c.smape}</td><td>${pct(c.share)}</td></tr>`).join('')+'</tbody>';
 }
-
-/* overview */
 function renderKpis(){
   const m=current.metrics.model;
   const items=[
-    ['训练截止',current.train_end,'模型只用此时点前数据'],
-    ['模拟新数据',current.new_data_month,'该月实际到达'],
-    ['预测区间',current.forecast_start+' ~ '+current.forecast_end,'未来 12 个月'],
+    ['训练截至',current.train_end,'模型只用此时点前数据'],
+    ['可见新数据',current.new_data_month||'-',current.has_new_data?'该月实际已到达':'无新数据月'],
+    ['预测区间',current.forecast_start+' ~ '+current.forecast_end,`${monthDiff(current.forecast_start,current.forecast_end)+1} 个月`],
+    ['可评估月份',current.evaluable_months+' / '+(monthDiff(current.forecast_start,current.forecast_end)+1),'超出数据的月份不计误差'],
     ['模型 SMAPE',m.smape,'品类-月度平均'],
-    ['相对基线改善',pct(current.metrics.improvement_vs_seasonal_naive_pct),'vs 季节朴素'],
-    ['校准后覆盖率',pct(current.model.calibrated_interval_coverage),'目标 80%']
+    ['相对基线改善',pct(current.metrics.improvement_vs_seasonal_naive_pct),'vs 季节朴素']
   ];
   document.getElementById('kpis').innerHTML=items.map(x=>`<div class="kpi"><div class="label">${x[0]}</div><div class="value accent">${x[1]}</div><div class="hint">${x[2]}</div></div>`).join('');
   document.getElementById('scenarioHint').textContent=current.split_rule;
 }
 function renderOverviewCharts(){
-  const c=current.charts, months=DATA.meta.months;
-  mkChart('chartTotal',{type:'line',data:{labels:months,datasets:[
-    {label:'实际销量',data:c.total_actual,borderColor:'#38bdf8',pointRadius:0,tension:.25,borderWidth:2,fill:false},
-    {label:'预测销量',data:c.total_forecast,borderColor:'#f87171',borderDash:[6,4],pointRadius:0,tension:.25,borderWidth:2,fill:false},
-    {label:'区间下界',data:c.total_lower,borderColor:'rgba(248,113,113,.35)',pointRadius:0,borderWidth:1,fill:false},
-    {label:'区间上界',data:c.total_upper,borderColor:'rgba(248,113,113,.35)',pointRadius:0,borderWidth:1,fill:'-1',backgroundColor:'rgba(248,113,113,.10)'}
+  const c=current.charts;
+  mkChart('chartTotal',{type:'line',data:{labels:chartMonths,datasets:[
+    {label:'实际销量',data:c.totals.actual,borderColor:'#38bdf8',pointRadius:0,tension:.25,borderWidth:2,fill:false},
+    {label:'预测销量',data:c.totals.forecast,borderColor:'#f87171',borderDash:[6,4],pointRadius:0,tension:.25,borderWidth:2,fill:false},
+    {label:'区间下界',data:c.totals.lower,borderColor:'rgba(248,113,113,.35)',pointRadius:0,borderWidth:1,fill:false},
+    {label:'区间上界',data:c.totals.upper,borderColor:'rgba(248,113,113,.35)',pointRadius:0,borderWidth:1,fill:'-1',backgroundColor:'rgba(248,113,113,.10)'}
   ]},options:baseOptions});
   const colors=['#38bdf8','#a78bfa','#34d399','#fbbf24','#f87171','#22d3ee','#f472b6'];
-  mkChart('chartCat',{type:'line',data:{labels:months,datasets:c.categories.map((x,i)=>({label:x.category,data:x.actual,borderColor:colors[i%colors.length],tension:.25,pointRadius:0,borderWidth:1.6,fill:false}))},options:baseOptions});
+  mkChart('chartCat',{type:'line',data:{labels:chartMonths,datasets:c.categories.map((x,i)=>({label:x.category,data:x.actual,borderColor:colors[i%colors.length],tension:.25,pointRadius:0,borderWidth:1.6,fill:false}))},options:baseOptions});
   const dough=(id,arr)=>mkChart(id,{type:'doughnut',data:{labels:arr.map(x=>x.name),datasets:[{data:arr.map(x=>x.units),backgroundColor:colors,borderColor:'#121a2e'}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{position:'right',labels:{color:'#94a3b8',boxWidth:12}}}}});
   dough('chartRegion',DATA.region_share); dough('chartStoreType',DATA.store_type_share);
   mkChart('chartDemand',{type:'bar',data:{labels:Object.keys(DATA.demand_level),datasets:[{label:'交易数',data:Object.values(DATA.demand_level),backgroundColor:'#a78bfa'}]},options:baseOptions});
@@ -262,7 +420,7 @@ function renderLineage(){
 }
 function showStep(id){
   const s=DATA.lineage.steps.find(x=>x.id===id); if(!s) return;
-  const extra = id==='S5' ? [['当前场景规则',current.split_rule]] : [];
+  const extra = id==='S5' ? [['当前窗口规则',current.split_rule]] : [];
   document.getElementById('lineageDetail').innerHTML=[['步骤编号',s.id],['名称',s.name],['类型',s.type],['输入',s.input],['输出',s.output],['输入行数',s.rows_in===null?'-':fmt(s.rows_in)],['输出行数',fmt(s.rows_out)],['处理规则',s.rule],['哈希',s.hash],['代码位置',s.code_ref],...extra].map(x=>`<div class="k">${x[0]}</div><div>${x[1]}</div>`).join('');
 }
 
@@ -270,15 +428,15 @@ function showStep(id){
 const nodes=DATA.drilldown.nodes, byId={}, byParent={};
 nodes.forEach(n=>{byId[n.id]=n;const k=n.parent===null?'ROOT':n.parent;(byParent[k]=byParent[k]||[]).push(n);});
 function nodeForecast(n, key){
-  const months=DATA.meta.months, out=Array(months.length).fill(null);
+  const out=Array(chartMonths.length).fill(null);
   const cats=current.charts.categories;
-  for(let m=0;m<months.length;m++){
+  for(let m=0;m<chartMonths.length;m++){
     let v=0, any=false;
     for(let ci=0;ci<cats.length;ci++){
       const f=cats[ci][key][m];
-      if(f!==null){any=true;v+=f*(n.cat_shares[ci]||0);}
+      if(f!==null&&f!==undefined){any=true;v+=f*(n.cat_shares[ci]||0);}
     }
-    if(any) out[m]=v;
+    if(any)out[m]=+v.toFixed(2);
   }
   return out;
 }
@@ -310,17 +468,16 @@ function showNode(id){
   document.getElementById('nodeTitle').textContent=n.name;
   document.getElementById('nodeKpis').innerHTML=[['销量合计',fmt(n.units)],['销售额',fmt(n.sales)],['交易数',fmt(n.txn_count)],['占总销量',pct(n.share)]].map(x=>`<div class="kpi"><div class="label">${x[0]}</div><div class="value">${x[1]}</div></div>`).join('');
   document.getElementById('nodeDims').textContent='维度：'+JSON.stringify(n.dims);
-  const months=DATA.meta.months;
-  mkChart('chartNode',{type:'line',data:{labels:months,datasets:[
+  mkChart('chartNode',{type:'line',data:{labels:chartMonths,datasets:[
     {label:'实际销量',data:n.actual_monthly,borderColor:'#38bdf8',pointRadius:0,tension:.25,borderWidth:2,fill:false},
-    {label:'2026 预测',data:nodeForecast(n,'forecast'),borderColor:'#f87171',borderDash:[6,4],pointRadius:0,tension:.25,borderWidth:2,fill:false},
+    {label:'当前窗口预测',data:nodeForecast(n,'forecast'),borderColor:'#f87171',borderDash:[6,4],pointRadius:0,tension:.25,borderWidth:2,fill:false},
     {label:'区间下界',data:nodeForecast(n,'lower'),borderColor:'rgba(248,113,113,.3)',pointRadius:0,borderWidth:1,fill:false},
     {label:'区间上界',data:nodeForecast(n,'upper'),borderColor:'rgba(248,113,113,.3)',pointRadius:0,borderWidth:1,fill:'-1',backgroundColor:'rgba(248,113,113,.10)'}
   ]},options:baseOptions});
   showRaw(n);
 }
 function showRaw(n){
-  const dims=DATA.raw.dims, f=DATA.raw.fields;
+  const dims=DATA.raw.dims;
   const idx=(k,v)=>dims[k].indexOf(v);
   const recs=DATA.raw.records.filter(r=>{
     const d=n.dims;
@@ -339,25 +496,29 @@ function showRaw(n){
 }
 
 /* model */
+function selectedValues(key){
+  const idx=chartMonths.findIndex(m=>m===current.forecast_start);
+  const len=monthDiff(current.forecast_start,current.forecast_end)+1;
+  return current.charts.categories.map(c=>c[key].slice(idx,idx+len));
+}
 function renderModel(){
   const mo=current.model, mm=current.metrics.model;
-  document.getElementById('modelInfo').innerHTML=[['算法',mo.algorithm],['目标',mo.target],['预测跨度',mo.horizon_months+' 个月'],['max_iter',mo.params.max_iter],['learning_rate',mo.params.learning_rate],['max_leaf_nodes',mo.params.max_leaf_nodes],['min_samples_leaf',mo.params.min_samples_leaf],['L2 正则',mo.params.l2_regularization],['随机种子',mo.params.random_state],['区间方法',mo.interval]].map(x=>`<div class="k">${x[0]}</div><div>${x[1]}</div>`).join('');
+  document.getElementById('modelInfo').innerHTML=[['算法',mo.algorithm],['目标',mo.target],['最长预测跨度',mo.horizon_months+' 个月'],['max_iter',mo.params.max_iter],['learning_rate',mo.params.learning_rate],['max_leaf_nodes',mo.params.max_leaf_nodes],['min_samples_leaf',mo.params.min_samples_leaf],['L2 正则',mo.params.l2_regularization],['随机种子',mo.params.random_state],['区间方法',mo.interval],['重要性依据',mo.importance_basis]].map(x=>`<div class="k">${x[0]}</div><div>${x[1]}</div>`).join('');
   let rows='<thead><tr><th>模型</th><th>MAE</th><th>RMSE</th><th>MAPE</th><th>SMAPE</th></tr></thead><tbody><tr><td><b>全局 GBM</b></td><td>${mm.mae}</td><td>${mm.rmse}</td><td>${mm.mape}%</td><td>${mm.smape}</td></tr>';
   Object.entries(current.metrics.baselines).forEach(([k,v])=>{rows+=`<tr><td>${k}</td><td>${v.mae}</td><td>${v.rmse}</td><td>${v.mape}%</td><td>${v.smape}</td></tr>`;});
   document.getElementById('metricTable').innerHTML=rows+'</tbody>';
   document.getElementById('catTableModel').innerHTML=catTableHtml();
   const vals=[mm.smape,...Object.values(current.metrics.baselines).map(x=>x.smape)];
   mkChart('chartMetric',{type:'bar',data:{labels:['全局 GBM',...Object.keys(current.metrics.baselines)],datasets:[{label:'SMAPE',data:vals,backgroundColor:['#38bdf8','#64748b','#64748b','#64748b']}]},options:{...baseOptions,plugins:{legend:{display:false}}}});
-  const idx=DATA.meta.months.indexOf(current.forecast_start);
-  const labels=DATA.meta.months.slice(idx,idx+HORIZON_LEN());
-  mkChart('chartCatForecast',{type:'line',data:{labels,datasets:current.charts.categories.map((c,i)=>({label:c.category,data:c.forecast.slice(idx,idx+HORIZON_LEN()),borderWidth:2,pointRadius:0,tension:.25}))},options:baseOptions});
-  document.getElementById('intervalInfo').innerHTML=`<ul><li>原始 P10/P90 覆盖率：<b>${pct(mo.raw_interval_coverage)}</b>，宽度 ${fmt(mo.raw_interval_width)}</li><li>校准后覆盖率：<b class="good">${pct(mo.calibrated_interval_coverage)}</b>，宽度 ${fmt(mo.calibrated_interval_width)}，偏移 c=${mo.conformal_offset}</li></ul>`;
+  const labels=monthRange(current.forecast_start,current.forecast_end);
+  mkChart('chartCatForecast',{type:'line',data:{labels,datasets:selectedValues('forecast').map((data,i)=>({label:current.charts.categories[i].category,data,borderWidth:2,pointRadius:0,tension:.25}))},options:baseOptions});
+  document.getElementById('intervalInfo').innerHTML=`<ul><li>原始 P10/P90 覆盖率：<b>${pct(mo.raw_interval_coverage)}</b>，宽度 ${fmt(mo.raw_interval_width)}</li><li>校准后覆盖率：<b class="good">${pct(mo.calibrated_interval_coverage)}</b>，宽度 ${fmt(mo.calibrated_interval_width)}，偏移 c=${mo.conformal_offset}</li><li>当前窗口可评估月份：${current.evaluable_months} / ${labels.length}</li></ul>`;
 }
-function HORIZON_LEN(){return 12;}
 
 /* explanation */
 function renderExplain(){
   const imp=current.explanation.global_importance;
+  document.getElementById('impBasis').textContent='置换重要性依据：'+current.model.importance_basis+'。数值 = 打乱该特征后 MAE 的增加量。';
   mkChart('chartImportance',{type:'bar',data:{labels:imp.map(x=>x.feature),datasets:[{label:'MAE 增加',data:imp.map(x=>x.importance),backgroundColor:'#a78bfa'}]},options:{...baseOptions,indexAxis:'y',plugins:{legend:{display:false}}}});
   document.getElementById('logicCards').innerHTML=DATA.explanation_logic.map((x,i)=>`<div style="margin-bottom:10px"><span class="pill">逻辑 ${i+1}</span><span style="font-size:13px">${x}</span></div>`).join('');
   const cats=[...new Set(current.explanation.local_explanations.map(x=>x.category))];
@@ -382,7 +543,8 @@ function renderAll(){
   renderKpis(); renderOverviewCharts(); renderLineage();
   showNode(selectedId); renderModel(); renderExplain(); renderMethod();
 }
-initScenarios();
+initControls();
+current=buildView(base,DATA.meta.default_start,DATA.meta.default_end);
 renderTree();
 renderAll();
 </script>
@@ -393,10 +555,6 @@ renderAll();
 
 def main() -> None:
     payload = json.loads(DATA_PATH.read_text(encoding="utf-8"))
-    payload["region_share"] = [
-        {"name": "Central", "units": 0, "share": 0},
-    ]
-    # region / store-type shares are derived from raw records in the browser-independent payload
     raw = payload["raw"]
     dims = raw["dims"]
     recs = raw["records"]
