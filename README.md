@@ -10,6 +10,59 @@ A **hierarchical, many-series time-series forecasting** project: predict daily u
 
 ---
 
+## 提交代码（Fork 工作流）
+
+本仓库是 [`hashtro9-rgb/retail-demand-forecasting`](https://github.com/hashtro9-rgb/retail-demand-forecasting) 的 Fork。改代码时按下面流程，方便同步上游并向原仓库提 PR。
+
+### 1. 确认远程仓库
+
+```bash
+git remote -v
+```
+
+应看到：
+
+- `origin` → 你的 Fork（推送代码用）
+- `upstream` → `hashtro9-rgb/retail-demand-forecasting`（同步原仓库用）
+
+如缺少 `upstream`：
+
+```bash
+git remote add upstream https://github.com/hashtro9-rgb/retail-demand-forecasting.git
+```
+
+### 2. 改代码并提交
+
+```bash
+git switch -c feat/your-change     # 或 fix/your-change
+# 编辑文件
+git add <改动的文件>
+git commit -m "feat: 简短说明本次改动"
+git push -u origin feat/your-change
+```
+
+### 3. 提交 PR（可选）
+
+如果只是自己迭代，跳过此步。若要合并回原仓库：在 GitHub 打开你的 Fork，基于刚推送的分支向 `upstream/main` 发起 Pull Request，说明改动内容和验证方式。
+
+### 4. 同步上游改动
+
+```bash
+git fetch upstream
+git switch main
+git merge upstream/main
+git push origin main
+```
+
+### 提交前检查
+
+- 每个提交只做一件事，标题使用 `feat:` / `fix:` / `docs:` / `refactor:` / `test:` 前缀。
+- 改动分析脚本或数据后，重跑 `python analysis/retail_forecast.py`，确认生成的图表和 `analysis/FINDINGS.md` 与代码一致。
+- 不要提交密钥、Token 或本地缓存文件。
+- 大文件（如重新生成的 `charts/*.png`）仅在确实需要时提交。
+
+---
+
 ## TL;DR — the results
 
 - **A single global gradient-boosting model forecasts all 500 series** at a 90-day horizon with **SMAPE 12.52 / MAE 5.94**, beating the seasonal-naïve baseline by **32.6%** (SMAPE) and the strong annual-naïve baseline by **29.9%**.
