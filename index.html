@@ -22,6 +22,18 @@ header .sub{margin-top:6px;color:var(--muted);font-size:13px}
 .scenario-bar label{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:6px}
 select,input.search,input[type=month]{background:var(--panel2);border:1px solid var(--border);color:var(--text);padding:7px 10px;border-radius:8px;font-size:13px}
 input[type=month]{color-scheme:dark}
+.range-card{margin-top:12px;padding:10px 14px;background:rgba(18,26,46,.75);border:1px solid var(--border);border-radius:10px;max-width:1100px}
+.range-head{display:flex;justify-content:space-between;align-items:center;gap:12px;font-size:12px;color:var(--muted);margin-bottom:8px}
+.range-label{color:var(--accent);font-weight:600}
+.range-track{position:relative;height:34px;margin:0 14px;cursor:pointer;user-select:none;touch-action:none}
+.range-track:before{content:"";position:absolute;left:0;right:0;top:15px;height:4px;background:var(--border);border-radius:99px}
+.range-fill{position:absolute;top:15px;height:4px;background:linear-gradient(90deg,var(--accent),var(--accent2));border-radius:99px}
+.range-handle{position:absolute;top:6px;width:22px;height:22px;border-radius:50%;background:var(--panel2);border:2px solid var(--accent);box-shadow:0 2px 10px rgba(0,0,0,.35);transform:translateX(-50%);cursor:grab;touch-action:none;z-index:3}
+.range-handle:active{cursor:grabbing;box-shadow:0 0 0 5px rgba(56,189,248,.18)}
+.range-handle.end{border-color:var(--accent2)}
+.range-ticks{position:absolute;left:0;right:0;top:28px;display:flex;justify-content:space-between;pointer-events:none}
+.range-tick{font-size:10px;color:var(--muted);transform:translateX(-50%);white-space:nowrap}
+.range-tick.active{color:var(--text)}
 .tabs{display:flex;gap:4px;padding:10px 28px 0;border-bottom:1px solid var(--border);overflow-x:auto}
 .tabs button{background:transparent;border:0;color:var(--muted);padding:10px 16px;cursor:pointer;font-size:14px;white-space:nowrap;border-bottom:2px solid transparent}
 .tabs button:hover{color:var(--text)}
@@ -75,6 +87,15 @@ tr:hover td{background:rgba(255,255,255,.02)}
     <label for="endInput">预测结束 <input type="month" id="endInput"></label>
     <button class="btn" id="applyBtn">应用窗口</button>
     <span class="note" id="scenarioHint"></span>
+  </div>
+  <div class="range-card">
+    <div class="range-head"><span>预测窗口拖拽选择（拖动两端圆点，或点击月份轴）</span><span class="range-label" id="rangeLabel"></span></div>
+    <div class="range-track" id="rangeTrack">
+      <div class="range-fill" id="rangeFill"></div>
+      <div class="range-handle start" id="handleStart" title="拖动选择起始月"></div>
+      <div class="range-handle end" id="handleEnd" title="拖动选择结束月"></div>
+      <div class="range-ticks" id="rangeTicks"></div>
+    </div>
   </div>
 </header>
 <nav class="tabs">
@@ -156,7 +177,7 @@ tr:hover td{background:rgba(255,255,255,.02)}
 <section class="tab-pane" id="tab-method">
   <div class="grid g2">
     <div class="card"><h3>数据与范围</h3><div id="sourceInfo"></div><h3 style="margin-top:16px">建模粒度</h3><p class="note">原始交易 25,000 笔，分布在 100 门店 × 500 商品 × 48 个月。日粒度下大量单元格为零，直接拟合 500 条日序列会过拟合噪声。因此聚合成 7 个品类 × 48 个月。</p></div>
-    <div class="card"><h3>自定义窗口协议</h3><ul><li>顶部选择训练截至月；系统校验数据存在且历史不少于 24 个月，否则弹窗提示重选。</li><li>若截止月次月数据已到达，则作为可见的新数据月。</li><li>选择预测起止月；最长 12 个月，不超出该场景信息边界。</li><li>超出 2026-12 的预测月份无实际值，不参与误差计算。</li><li>所有销量与外部特征至少滞后 12 个月，避免未来信息泄漏。</li></ul><h3 style="margin-top:16px">防泄漏特征</h3><ul id="featureRules"></ul></div>
+    <div class="card"><h3>自定义窗口协议</h3><ul><li>顶部选择训练截至月；系统校验数据存在且历史不少于 24 个月，否则弹窗提示重选。</li><li>若截止月次月数据已到达，则作为可见的新数据月。</li><li>预测起止月可直接拖拽月份轴两端圆点，或点击月份轴；也可输入月份后点“应用窗口”。</li><li>预测窗口最长 12 个月，不超出该场景信息边界。</li><li>超出 2026-12 的预测月份无实际值，不参与误差计算。</li><li>所有销量与外部特征至少滞后 12 个月，避免未来信息泄漏。</li></ul><h3 style="margin-top:16px">防泄漏特征</h3><ul id="featureRules"></ul></div>
   </div>
   <div class="grid g2" style="margin-top:16px">
     <div class="card"><h3>公式说明</h3><div class="formula">SMAPE = 100/n × Σ 2|预测 - 实际| / (|预测| + |实际|)</div><div class="formula">区间 = [P10 - c, P90 + c]；c = 校准集 max(P10 - y, y - P90, 0) 的 80% 分位数</div><div class="formula">局部贡献_j = β_j × z_j；z 为标准化特征，β 为代理模型系数</div><div class="formula">钻取预测 = Σ_c 品类预测_c × 节点 2025 年品类份额_c</div></div>
@@ -316,12 +337,78 @@ function buildView(s, start, end){
   return view;
 }
 
+/* draggable forecast range */
+let rangeMonths=[], rangeStartIdx=0, rangeEndIdx=0, draggingHandle=null, rangeRaf=null;
+const rangePct = i => rangeMonths.length<=1 ? 0 : i/(rangeMonths.length-1)*100;
+function updateRangeVisual(){
+  const p1=rangePct(rangeStartIdx), p2=rangePct(rangeEndIdx);
+  document.getElementById('handleStart').style.left=p1+'%';
+  document.getElementById('handleEnd').style.left=p2+'%';
+  document.getElementById('rangeFill').style.left=p1+'%';
+  document.getElementById('rangeFill').style.width=(p2-p1)+'%';
+  document.querySelectorAll('.range-tick').forEach((el,i)=>el.classList.toggle('active',i>=rangeStartIdx&&i<=rangeEndIdx));
+  document.getElementById('rangeLabel').textContent=
+    `${rangeMonths[rangeStartIdx]||'-'} ~ ${rangeMonths[rangeEndIdx]||'-'}（${rangeEndIdx-rangeStartIdx+1} 个月）`;
+}
+function setRangeMonths(s,start,end){
+  rangeMonths=s.forecast_months.slice();
+  const si=rangeMonths.indexOf(start), ei=rangeMonths.indexOf(end);
+  rangeStartIdx=si>=0?si:0;
+  rangeEndIdx=ei>=0?ei:Math.min(rangeMonths.length-1,rangeStartIdx+11);
+  document.getElementById('rangeTicks').innerHTML=rangeMonths.map((m,i)=>
+    `<span class="range-tick" data-idx="${i}">${m.slice(2)}</span>`).join('');
+  updateRangeVisual();
+}
+function idxFromX(clientX){
+  const rect=document.getElementById('rangeTrack').getBoundingClientRect();
+  if(!rect.width||!rangeMonths.length)return 0;
+  const p=Math.max(0,Math.min(1,(clientX-rect.left)/rect.width));
+  return Math.round(p*(rangeMonths.length-1));
+}
+function scheduleRangeApply(){
+  if(rangeRaf)return;
+  const raf=window.requestAnimationFrame||(fn=>window.setTimeout(fn,16));
+  rangeRaf=raf(()=>{rangeRaf=null;applyWindow();});
+}
+function setRangeIndex(which,rawIdx){
+  if(!rangeMonths.length)return;
+  let idx=Math.max(0,Math.min(rangeMonths.length-1,rawIdx));
+  if(which==='start'){
+    idx=Math.min(idx,rangeEndIdx);
+    idx=Math.max(idx,rangeEndIdx-11);
+    rangeStartIdx=idx;
+  }else{
+    idx=Math.max(idx,rangeStartIdx);
+    idx=Math.min(idx,rangeStartIdx+11);
+    rangeEndIdx=idx;
+  }
+  document.getElementById('startInput').value=rangeMonths[rangeStartIdx];
+  document.getElementById('endInput').value=rangeMonths[rangeEndIdx];
+  updateRangeVisual(); scheduleRangeApply();
+}
+function bindRange(){
+  const track=document.getElementById('rangeTrack');
+  const hs=document.getElementById('handleStart'), he=document.getElementById('handleEnd');
+  hs.addEventListener('pointerdown',e=>{e.preventDefault();draggingHandle='start';if(e.pointerId!==undefined&&hs.setPointerCapture)hs.setPointerCapture(e.pointerId);});
+  he.addEventListener('pointerdown',e=>{e.preventDefault();draggingHandle='end';if(e.pointerId!==undefined&&he.setPointerCapture)he.setPointerCapture(e.pointerId);});
+  window.addEventListener('pointermove',e=>{if(draggingHandle)setRangeIndex(draggingHandle,idxFromX(e.clientX));});
+  window.addEventListener('pointerup',()=>{draggingHandle=null;});
+  window.addEventListener('pointercancel',()=>{draggingHandle=null;});
+  track.addEventListener('pointerdown',e=>{
+    if(e.target.closest&&e.target.closest('.range-handle'))return;
+    const idx=idxFromX(e.clientX);
+    const which=Math.abs(idx-rangeStartIdx)<=Math.abs(idx-rangeEndIdx)?'start':'end';
+    setRangeIndex(which,idx);
+  });
+}
+
 /* controls */
 function fillDefaults(te){
   const s=scenarioById[te]; if(!s)return;
   const st=document.getElementById('startInput'), en=document.getElementById('endInput');
   st.min=s.forecast_min; st.max=s.forecast_max; en.min=s.forecast_min; en.max=s.forecast_max;
   st.value=s.default_start; en.value=s.default_end;
+  setRangeMonths(s,s.default_start,s.default_end);
 }
 function applyWindow(){
   const te=document.getElementById('trainEndInput').value;
@@ -330,7 +417,7 @@ function applyWindow(){
   if(!te){alert('请选择训练截至月份。');return;}
   if(!DATA.meta.months.includes(te)){alert(`训练截至月份 ${te} 没有数据。请从 ${DATA.meta.months[0]} ~ ${DATA.meta.months[DATA.meta.months.length-1]} 中重新选择。`);return;}
   const s=scenarioById[te];
-  if(!s){alert(`训练截至月份 ${te} 虽有数据，但历史不足 ${DATA.meta.valid_train_months.length?24:24} 个月，无法形成完整滞后特征。请从 ${DATA.meta.valid_train_months[0]} ~ ${DATA.meta.valid_train_months[DATA.meta.valid_train_months.length-1]} 中重新选择。`);return;}
+  if(!s){alert(`训练截至月份 ${te} 虽有数据，但历史不足 24 个月，无法形成完整滞后特征。请从 ${DATA.meta.valid_train_months[0]} ~ ${DATA.meta.valid_train_months[DATA.meta.valid_train_months.length-1]} 中重新选择。`);return;}
   if(!st||!en){alert('请选择预测起始月和结束月。');return;}
   if(st<s.forecast_min||st>s.forecast_max){alert(`训练截至 ${te} 时，预测起始月需在 ${s.forecast_min} ~ ${s.forecast_max} 之间。请重新选择。`);return;}
   if(en<s.forecast_min||en>s.forecast_max){alert(`训练截至 ${te} 时，预测结束月需在 ${s.forecast_min} ~ ${s.forecast_max} 之间。请重新选择。`);return;}
@@ -338,12 +425,13 @@ function applyWindow(){
   if(monthDiff(st,en)+1>12){alert('预测窗口最长 12 个月。请缩短起止范围。');return;}
   const v=buildView(s,st,en);
   if(!v){alert('预测窗口无效，请重新选择。');return;}
-  base=s; current=v; renderAll();
+  base=s; current=v; setRangeMonths(s,st,en); renderAll();
 }
 function initControls(){
   const te=document.getElementById('trainEndInput');
   te.min=DATA.meta.valid_train_months[0]; te.max=DATA.meta.valid_train_months[DATA.meta.valid_train_months.length-1];
   te.value=DATA.meta.default_scenario;
+  bindRange();
   fillDefaults(te.value);
   te.addEventListener('change',()=>{
     const v=te.value;
